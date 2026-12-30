@@ -294,8 +294,7 @@ func _process(dt: float) -> void:
 			# a próxima curva fechada aparece no painel com a velocidade para fazê-la
 			var cv: Dictionary = pista.proxima_curva(corrida.s)
 			if not cv.is_empty() and cv["raio"] < 45.0 and cv["inicio"] - corrida.s < 160.0:
-				var falta: float = maxf(cv["inicio"] - corrida.s, 0.0)
-				relevo = "%s %s %d km/h%s" % ["Grampo" if cv["grampo"] else "Curva", "→" if cv["lado"] > 0.0 else "←", cv["kmh"], (" em %d m" % int(falta)) if falta > 0.0 else ""]
+				relevo = "%s %s %d km/h" % ["Grampo" if cv["grampo"] else "Curva", "→" if cv["lado"] > 0.0 else "←", cv["kmh"]]
 			ui.atualizar_hud(int(corrida.velocidade * 3.6), corrida.texto_extra(), int(corrida.s), relevo, corrida.s / pista.comprimento)
 
 func _posicionar(dt: float) -> void:

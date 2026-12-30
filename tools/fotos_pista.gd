@@ -1,6 +1,6 @@
 extends SceneTree
 ## Fotos da etapa 2: grampos, placa de velocidade, tombo e vista de cima da serra.
-## Uso: godot --path . --resolution 720x1280 -s res://tools/fotos_pista.gd -- <pasta> <serra> [qualidade]
+## Uso: godot --path . --resolution 720x1280 -s res://tools/fotos_pista.gd -- <pasta> <serra> [qualidade] [barras]
 
 func _init() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -16,9 +16,27 @@ func _init() -> void:
 	Save.primeira_vez = false
 	Save.definir("qualidade", args[2] if args.size() > 2 else "normal")
 	Save.salvar()
+	var com_barras: bool = args.size() > 3 and args[3] == "barras"
+	if com_barras:
+		var vp0: Vector2 = root.get_visible_rect().size
+		var escala: float = vp0.y / float(DisplayServer.window_get_size().y)
+		Tema.simular_barras = Rect2(Vector2(0, 32 * escala * 2.0), Vector2(0, 48 * escala * 2.0))
 	var jogo: Node = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(jogo)
 	await create_timer(0.8).timeout
+	if com_barras:
+		jogo.ui._ajustar_margens()
+		var camada := CanvasLayer.new()
+		camada.layer = 100
+		root.add_child(camada)
+		var b: Rect2 = Tema.simular_barras
+		var vp: Vector2 = root.get_visible_rect().size
+		for r in [Rect2(0, 0, vp.x, b.position.y), Rect2(0, vp.y - b.size.y, vp.x, b.size.y)]:
+			var c := ColorRect.new()
+			c.color = Color(0, 0, 0, 0.92)
+			c.position = r.position
+			c.size = r.size
+			camada.add_child(c)
 	jogo.serra_idx = serra
 	jogo.modo_idx = 3
 	var t0: int = Time.get_ticks_msec()
