@@ -1,0 +1,159 @@
+name: App (Android, Windows e Linux)
+
+# Testa o jogo, gera o APK, o instalador do Windows e o .deb do Linux.
+# Na main, cada versão boa vira uma release "1.N" com LongboardSerra.apk, LongboardSerra-Setup.exe e longboard-serra.deb.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT: "4.3-stable"
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Baixar o Godot
+        run: |
+          curl -fsSL --retry 5 -o g.zip "https://github.com/godotengine/godot/releases/download/$GODOT/Godot_v${GODOT}_linux.x86_64.zip"
+          unzip -q g.zip -d "$RUNNER_TEMP/godot" && rm g.zip
+          mv "$RUNNER_TEMP/godot/Godot_v${GODOT}_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Importar e testar
+        run: |
+          godot --headless --path . --import
+          timeout 600 godot --headless --path . -s res://tests/run_tests.gd 2>&1 | tee testes.log
+          grep -q ", 0 falhas" testes.log
+          ! grep -q "SCRIPT ERROR" testes.log
+
+  android:
+    needs: testar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Baixar o Godot e os modelos de exportação
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/$GODOT"
+          curl -fsSL --retry 5 -o g.zip "$base/Godot_v${GODOT}_linux.x86_64.zip"
+          curl -fsSL --retry 5 -o t.tpz "$base/Godot_v${GODOT}_export_templates.tpz"
+          unzip -q g.zip -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v${GODOT}_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          T="$HOME/.local/share/godot/export_templates/${GODOT/-/.}"
+          mkdir -p "$T" && unzip -qj t.tpz 'templates/android*' templates/version.txt -d "$T"
+          rm g.zip t.tpz
+      - name: Importar
+        run: godot --headless --path . --import
+      - name: Preparar a parte Android
+        run: bash .github/preparar-android.sh
+      - name: Exportar o APK
+        run: |
+          N=${{ github.run_number }}
+          sed -i "s|^config/version=.*|config/version=\"1.$N\"|; s|^config/build=.*|config/build=$N|" project.godot
+          sed -i "s|^version/code=.*|version/code=$((100 + N))|; s|^version/name=.*|version/name=\"1.$N\"|" export_presets.cfg
+          # chave descartável só para o Godot exportar; a permanente assina logo depois
+          keytool -genkeypair -keystore "$RUNNER_TEMP/temp.keystore" -alias temp -keyalg RSA -keysize 2048 -validity 2 -storepass temporaria -keypass temporaria -dname "CN=Temporaria"
+          mkdir -p "$HOME/.config/godot" build
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/temp.keystore" GODOT_ANDROID_KEYSTORE_RELEASE_USER=temp GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=temporaria \
+            godot --headless --path . --export-release Android build/LongboardSerra.apk
+          test -s build/LongboardSerra.apk
+      - name: Conferir o instalador dentro do APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml build/LongboardSerra.apk > manifesto.txt
+          for peca in REQUEST_INSTALL_PACKAGES org.godotengine.plugin.v2.LongboardInstalador com.godot.game.LongboardArquivos tech.vetorial.longboard.atualizacao; do
+            grep -q "$peca" manifesto.txt && echo "ok: $peca" || { echo "::error::Falta $peca no APK"; exit 1; }
+          done
+          for classe in LongboardInstalador LongboardArquivos; do
+            unzip -p build/LongboardSerra.apk 'classes*.dex' | grep -aq "Lcom/godot/game/$classe;" && echo "ok: classe $classe" || { echo "::error::Falta a classe $classe"; exit 1; }
+          done
+          "$BT/aapt2" dump badging build/LongboardSerra.apk | grep -E "^package|SdkVersion|native-code"
+      - name: Assinar o APK
+        # o servidor só entrega a chave na main; fora dela o APK fica com a chave descartável
+        if: github.ref == 'refs/heads/main'
+        run: bash .github/assinar-apk.sh build/LongboardSerra.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: longboard-android
+          path: build/LongboardSerra.apk
+          if-no-files-found: error
+
+  pc:
+    needs: testar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Baixar o Godot, os modelos e o NSIS
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis >/dev/null
+          base="https://github.com/godotengine/godot/releases/download/$GODOT"
+          curl -fsSL --retry 5 -o g.zip "$base/Godot_v${GODOT}_linux.x86_64.zip"
+          curl -fsSL --retry 5 -o t.tpz "$base/Godot_v${GODOT}_export_templates.tpz"
+          unzip -q g.zip -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v${GODOT}_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          T="$HOME/.local/share/godot/export_templates/${GODOT/-/.}"
+          mkdir -p "$T" && unzip -qj t.tpz 'templates/linux_release.x86_64' 'templates/windows_release_x86_64.exe' templates/version.txt -d "$T"
+          rm g.zip t.tpz
+      - name: Exportar para Linux e Windows
+        run: |
+          N=${{ github.run_number }}
+          sed -i "s|^config/version=.*|config/version=\"1.$N\"|; s|^config/build=.*|config/build=$N|" project.godot
+          sed -i "s|^application/file_version=.*|application/file_version=\"1.$N.0.0\"|; s|^application/product_version=.*|application/product_version=\"1.$N.0.0\"|" export_presets.cfg
+          godot --headless --path . --import
+          mkdir -p build/linux build/windows
+          godot --headless --path . --export-release Linux build/linux/LongboardSerra.x86_64
+          godot --headless --path . --export-release Windows build/windows/LongboardSerra.exe
+          test -s build/linux/LongboardSerra.x86_64 && test -s build/windows/LongboardSerra.exe
+      - name: Montar o .deb e o instalador do Windows
+        run: |
+          N=${{ github.run_number }}
+          bash .github/pc/montar-deb.sh "1.$N"
+          cp .github/pc/instalador.nsi assets/icone.ico build/windows/
+          (cd build/windows && makensis -V2 -DVERSAO="1.$N" instalador.nsi)
+          mv build/windows/LongboardSerra-Setup.exe build/
+          ls -l build/longboard-serra.deb build/LongboardSerra-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: longboard-pc
+          path: |
+            build/longboard-serra.deb
+            build/LongboardSerra-Setup.exe
+          if-no-files-found: error
+
+  publicar:
+    needs: [android, pc]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publicar a versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l
+          gh release create "1.${{ github.run_number }}" LongboardSerra.apk LongboardSerra-Setup.exe longboard-serra.deb \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Longboard Serra 1.${{ github.run_number }}" \
+            --notes "Etapa 1: base nova (área segura, menu, pausa, som, Vetorial ID, Atualizar, modo leve)." --latest
