@@ -2,4 +2,3 @@
 build/
 android/
 *.import
-!icon.svg.import
