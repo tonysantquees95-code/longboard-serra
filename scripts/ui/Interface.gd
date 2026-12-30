@@ -227,6 +227,8 @@ func _cartao(nome: String, largura: float = 560.0, escurecer: bool = true) -> VB
 	var v := Tema.vbox(16)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rolar.add_child(_folga(v))
+	# texto com quebra só sabe a altura depois de ter largura: mede de novo a cada mudança
+	v.resized.connect(func() -> void: _caber(rolar, v))
 	_caber.call_deferred(rolar, v)
 	return v
 
