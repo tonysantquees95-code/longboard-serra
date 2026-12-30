@@ -154,11 +154,17 @@ func esconder_hud() -> void:
 
 func atualizar_hud(kmh: int, extra: String, metros: int, relevo: String, progresso: float) -> void:
 	hud_vel.text = "%d km/h" % kmh
-	hud_info.text = "%s\n%d m · %s" % [extra, metros, relevo]
+	# aviso de curva fica numa linha só dele, para caber no celular estreito
+	if relevo.begins_with("Grampo") or relevo.begins_with("Curva"):
+		hud_info.text = "%s · %d m\n%s" % [extra, metros, relevo]
+	else:
+		hud_info.text = "%s\n%d m · %s" % [extra, metros, relevo]
 	barra.value = clampf(progresso, 0.0, 1.0) * 1000.0
 
+## Texto grande no meio da tela. Frases longas (avisos de curva, tombo) usam letra menor para caber.
 func centro(texto: String, segundos: float = 0.0) -> void:
 	hud_centro.text = texto
+	hud_centro.add_theme_font_size_override("font_size", 78 if texto.length() <= 8 else 46)
 	if segundos > 0.0:
 		_aviso_id += 1
 		var meu: int = _aviso_id
@@ -328,6 +334,7 @@ func tela_conta(depois: Callable) -> void:
 const GUIA: Array = [
 	["Bem-vindo à serra", "Desça as estradas de serra mais bonitas do Brasil num longboard: Graciosa, Rio do Rastro, Corvo Branco, Serra do Mar e Estrada Real."],
 	["Como controlar", "No celular: ◀ ▶ ou arraste o dedo para virar. TUCK agacha e ganha velocidade. FREIO junto com ◀ ou ▶ faz o slide. REMAR dá impulso no plano.\n\nNo computador: setas para virar, ↑ tuck, ↓ freio, espaço remar, Esc pausa."],
+	["Curvas e tombos", "Antes de cada curva fechada, uma placa mostra a velocidade. Chegou rápido demais, as rodas escapam: freie antes ou faça o slide.\n\nBater forte na grade ou sair da pista onde não há grade dá tombo. Você levanta um pouco antes e continua."],
 	["Modos de jogo", "Contra o tempo, Duelo com rival, Carreira com medalhas, Treino sem cones e Estrada infinita. Seus recordes ficam salvos."],
 	["Permissões", "O jogo vibra nas batidas (pode desligar em Ajustes). Para se atualizar sozinho, o Android pede para permitir instalar apps pelo Longboard Serra. Você pode permitir agora ou na hora da primeira atualização."],
 ]
@@ -489,7 +496,7 @@ func fechar_pausa() -> void:
 	if _tela_nome == "pausa" or _tela_nome == "ajustes":
 		_fechar_tela()
 
-func tela_fim(titulo: String, tempo_txt: String, medalha: String, recorde_novo: bool, venceu: bool) -> void:
+func tela_fim(titulo: String, tempo_txt: String, medalha: String, recorde_novo: bool, venceu: bool, quedas: int = 0) -> void:
 	toque.soltar_tudo()
 	toque.visible = false
 	var v := _cartao("fim", 560)
@@ -500,6 +507,8 @@ func tela_fim(titulo: String, tempo_txt: String, medalha: String, recorde_novo: 
 		v.add_child(Tema.rotulo("Medalha de " + medalha.to_lower(), 32, cores.get(medalha, Tema.TEXTO), true))
 	if recorde_novo:
 		v.add_child(Tema.rotulo("Novo recorde!", 30, Tema.DESTAQUE, true))
+	if quedas > 0:
+		v.add_child(Tema.rotulo("1 tombo na descida" if quedas == 1 else "%d tombos na descida" % quedas, 26, Tema.APAGADO, true))
 	v.add_child(Tema.botao("Descer de novo", func() -> void: pediu_recomecar.emit(), true, 84))
 	v.add_child(Tema.botao("Menu", func() -> void: pediu_menu.emit(), false, 76))
 

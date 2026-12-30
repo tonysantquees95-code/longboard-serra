@@ -102,7 +102,23 @@ func _init(cor_camisa: Color = Color(0.93, 0.44, 0.84), cor_capacete: Color = Co
 	add_child(particulas)
 
 ## tuck e slide de 0 a 1; inclinacao de -1 a 1 (para onde vira); remando: perna de trás empurra o chão.
+## Tombo: o corpo vai ao chão para o lado da queda e o skate sai rodando para longe.
+func tombar(dt: float, tempo_caido: float, lado: float) -> void:
+	var f: float = clampf(dt * 9.0, 0.0, 1.0)
+	quadril.rotation.z = lerpf(quadril.rotation.z, lado * 1.45, f)
+	quadril.position.y = lerpf(quadril.position.y, 0.28, f)
+	tronco.rotation.x = lerpf(tronco.rotation.x, 0.15, f)
+	tronco.rotation.y = lerpf(tronco.rotation.y, -0.2, f)
+	shape.position.x = lerpf(shape.position.x, lado * minf(tempo_caido * 2.5, 1.8), f)
+	if tempo_caido < 0.8:
+		shape.rotation.z += lado * dt * 9.0
+	else:
+		shape.rotation.z = lerpf(shape.rotation.z, lado * PI, f)
+	particulas.emitting = false
+
 func posar(dt: float, vel: float, inclinacao: float, tuck: float, slide: float, remando: bool, direcao: float) -> void:
+	shape.position.x = lerpf(shape.position.x, 0.0, clampf(dt * 10.0, 0.0, 1.0))
+	shape.rotation.z = wrapf(shape.rotation.z, -PI, PI)
 	if remando:
 		remada_fase += dt * 1.55
 	quadril.position.y = lerpf(quadril.position.y, 0.92 - tuck * 0.34 - slide * 0.2, dt * 8.0)

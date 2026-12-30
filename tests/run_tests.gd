@@ -46,12 +46,8 @@ func _pista() -> void:
 		ok(salto < 1.5, "%s sem degrau na estrada" % cfg["nome"])
 		ok(absf(p.lado_em(500.0).length() - 1.0) < 0.001, "%s lado unitário" % cfg["nome"])
 
-## Piloto automático simples: tuck nas retas, mira o centro. Toda serra tem de dar para terminar.
 func _piloto(c: Corrida) -> Dictionary:
-	var curva: float = c.pista.curvatura_em(c.s + 20.0)
-	var alvo: float = clampf(curva * 400.0, -2.5, 2.5)
-	var d: float = clampf((alvo - c.lateral) * 0.6 - c.lateral_vel * 0.15, -1.0, 1.0)
-	return {"direcao": d, "tuck": absf(curva) < 0.006, "freio": false, "impulso": true}
+	return Corrida.piloto(c)
 
 func _descidas() -> void:
 	for i in Dados.SERRAS.size():
@@ -65,8 +61,17 @@ func _descidas() -> void:
 			c.passo(dt, _piloto(c))
 			passos += 1
 		ok(resultado.size() == 1 and resultado[0][0] == true, "%s termina (%.0f s)" % [p.cfg["nome"], c.tempo])
+		ok(c.quedas == 0, "%s sem tombo no piloto (%d)" % [p.cfg["nome"], c.quedas])
+		print("  %s: %.0f s, referência %.0f s, %s" % [p.cfg["nome"], c.tempo, Corrida.tempo_referencia(p), Corrida.medalha(Corrida.tempo_referencia(p), c.tempo)])
 		ok(c.velocidade <= Corrida.VEL_MAX + 0.001, "%s respeita a máxima" % p.cfg["nome"])
 		ok(absf(c.lateral) <= Dados.LARGURA, "%s fica na pista" % p.cfg["nome"])
+		ok(p.curvas.size() > 0 or p.cfg["grampos"] == 0.0, "%s tem curvas marcadas" % p.cfg["nome"])
+		if float(p.cfg["grampos"]) > 0.1:
+			var grampos: int = 0
+			for cv in p.curvas:
+				if cv["grampo"]:
+					grampos += 1
+			ok(grampos >= 2, "%s tem grampos (%d)" % [p.cfg["nome"], grampos])
 		# contra o tempo: dá para vencer o relógio com uma descida boa
 		var ct := Corrida.new(p, "Contra o tempo", [])
 		var r2: Array = []
@@ -76,11 +81,30 @@ func _descidas() -> void:
 			ct.passo(dt, _piloto(ct))
 			passos += 1
 		ok(r2.size() == 1 and r2[0][0] == true, "%s contra o tempo é vencível" % p.cfg["nome"])
+		# duelo: uma descida limpa ganha do rival, que também freia nos grampos
+		var du := Corrida.new(p, "Duelo", [])
+		var r3: Array = []
+		du.terminou.connect(func(v: bool, m: String) -> void: r3.append([v, m]))
+		passos = 0
+		while not du.acabou and passos < 60 * 600:
+			du.passo(dt, _piloto(du))
+			passos += 1
+		ok(r3.size() == 1 and r3[0][0] == true, "%s duelo é vencível" % p.cfg["nome"])
+		var sem_freio := Corrida.new(p, "Duelo", [])
+		passos = 0
+		var rival_max: float = 0.0
+		while sem_freio.rival_s < p.comprimento - 10.0 and passos < 60 * 600:
+			sem_freio.passo(dt, {})
+			if not sem_freio.caido:
+				sem_freio.s = 0.0
+			rival_max = maxf(rival_max, sem_freio.rival_vel - p.vel_segura_em(sem_freio.rival_s))
+			passos += 1
+		ok(rival_max < 0.5, "%s rival respeita os grampos" % p.cfg["nome"])
 
 func _regras() -> void:
-	ok(Corrida.medalha(3800.0, 150.0) == "Ouro", "medalha de ouro")
-	ok(Corrida.medalha(3800.0, 230.0) == "Prata", "medalha de prata")
-	ok(Corrida.medalha(3800.0, 400.0) == "Bronze", "medalha de bronze")
+	ok(Corrida.medalha(200.0, 205.0) == "Ouro", "medalha de ouro")
+	ok(Corrida.medalha(200.0, 240.0) == "Prata", "medalha de prata")
+	ok(Corrida.medalha(200.0, 300.0) == "Bronze", "medalha de bronze")
 	ok(Corrida.formatar_tempo(75.5) == "1:15.50", "formato do tempo")
 	var p := Pista.new(Dados.SERRAS[0])
 	var c := Corrida.new(p, "Carreira", [{"s": 30.0, "lateral": 0.0}])
@@ -90,10 +114,64 @@ func _regras() -> void:
 	c.velocidade = 10.0
 	c.passo(0.1, {"direcao": 0.0})
 	ok(batidas.size() == 1 and c.velocidade < 6.0, "cone freia e avisa")
-	c.lateral = Dados.LARGURA
-	c.lateral_vel = 5.0
+	# raspar de leve na grade: volta para a pista sem cair
+	c.lateral = Corrida.POS_GRADE - 0.3
+	c.lateral_vel = 2.0
 	c.passo(0.016, {"direcao": 1.0})
-	ok(absf(c.lateral) <= Dados.LARGURA - 0.35 + 0.001, "grade segura na pista")
+	ok(not c.caido and c.lateral <= Corrida.POS_GRADE - 0.3 + 0.001 and c.lateral_vel < 0.0, "grade segura de leve")
+	# bater forte na grade derruba
+	var quedas: Array = []
+	var levantou: Array = []
+	c.tombo.connect(func(m: String) -> void: quedas.append(m))
+	c.levantou.connect(func() -> void: levantou.append(true))
+	c.lateral = Corrida.POS_GRADE - 0.32
+	c.lateral_vel = 6.0
+	c.velocidade = 18.0
+	c.passo(0.016, {"direcao": 1.0})
+	ok(c.caido and quedas == ["Bateu no guard-rail"], "batida forte na grade derruba")
+	for i in 200:
+		c.passo(0.016, {})
+		if not levantou.is_empty():
+			break
+	ok(not c.caido and levantou.size() == 1 and absf(c.lateral) < 0.01 and c.velocidade == 0.0, "levanta de volta no asfalto")
+	ok(c.quedas == 1, "conta o tombo")
+	# onde não há grade, passar da terra da beira é sair da pista
+	var sem_grade: float = -1.0
+	var lado_livre: float = 1.0
+	var d: float = 60.0
+	while d < p.comprimento - 60.0 and sem_grade < 0.0:
+		for ld in [-1.0, 1.0]:
+			if not p.trilho_em(d, ld) and not p.trilho_em(d + 10.0, ld):
+				sem_grade = d
+				lado_livre = ld
+		d += 5.0
+	ok(sem_grade > 0.0, "há trechos sem grade")
+	var fora := Corrida.new(p, "Treino", [])
+	var m2: Array = []
+	fora.tombo.connect(func(m: String) -> void: m2.append(m))
+	fora.s = sem_grade
+	fora.velocidade = 8.0
+	fora.lateral = lado_livre * (Corrida.FIM_DA_BEIRA - 0.05)
+	fora.lateral_vel = lado_livre * 3.0
+	fora.passo(0.05, {"direcao": lado_livre})
+	ok(m2 == ["Saiu da pista"], "sair da beira sem grade derruba")
+	# entrar rápido demais num grampo faz as rodas escaparem e derruba
+	var rr := Pista.new(Dados.SERRAS[1])
+	var grampo: Dictionary = {}
+	for cv in rr.curvas:
+		if cv["grampo"]:
+			grampo = cv
+			break
+	var rapido := Corrida.new(rr, "Treino", [])
+	var m3: Array = []
+	rapido.tombo.connect(func(m: String) -> void: m3.append(m))
+	rapido.s = grampo["inicio"] + 8.0
+	rapido.velocidade = 22.0
+	for i in 120:
+		rapido.passo(1.0 / 60.0, {"direcao": grampo["lado"]})
+		if rapido.caido:
+			break
+	ok(rapido.caido, "grampo rápido demais derruba")
 	var t := Corrida.new(p, "Treino", [])
 	t.s = p.comprimento - 5.0
 	t.velocidade = 20.0
