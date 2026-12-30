@@ -4,11 +4,11 @@ extends RefCounted
 
 const PERFIS: Dictionary = {
 	"leve": {"sombra": false, "cascatas": 1, "dist_sombra": 0.0, "msaa": Viewport.MSAA_DISABLED, "escala": 0.75,
-		"textura": 64, "arvores": 0.45, "nuvens": 4, "brilho": false, "relevo": false, "longe": 650.0, "particulas": 16},
+		"textura": 64, "arvores": 0.45, "nuvens": 4, "brilho": false, "relevo": false, "longe": 650.0, "particulas": 16, "terreno": 12.0},
 	"normal": {"sombra": true, "cascatas": 1, "dist_sombra": 90.0, "msaa": Viewport.MSAA_2X, "escala": 1.0,
-		"textura": 128, "arvores": 0.75, "nuvens": 7, "brilho": false, "relevo": true, "longe": 1000.0, "particulas": 28},
+		"textura": 128, "arvores": 0.75, "nuvens": 7, "brilho": false, "relevo": true, "longe": 1000.0, "particulas": 28, "terreno": 8.0},
 	"alta": {"sombra": true, "cascatas": 2, "dist_sombra": 200.0, "msaa": Viewport.MSAA_4X, "escala": 1.0,
-		"textura": 256, "arvores": 1.0, "nuvens": 10, "brilho": true, "relevo": true, "longe": 1400.0, "particulas": 42},
+		"textura": 256, "arvores": 1.0, "nuvens": 10, "brilho": true, "relevo": true, "longe": 1400.0, "particulas": 42, "terreno": 6.0},
 }
 
 const NOMES: Dictionary = {"auto": "Automática", "leve": "Leve", "normal": "Normal", "alta": "Alta"}

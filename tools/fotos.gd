@@ -45,6 +45,9 @@ func _init() -> void:
 	jogo.ui.tela_guia(func() -> void: pass, 1)
 	await create_timer(0.3).timeout
 	await _foto("2-guia-controles")
+	jogo.ui.tela_guia(func() -> void: pass, 2)
+	await create_timer(0.3).timeout
+	await _foto("2b-guia-curvas")
 	Save.conta = {}
 	jogo.ui.tela_conta(func() -> void: pass)
 	await create_timer(0.3).timeout

@@ -147,6 +147,11 @@ func largar() -> void:
 	corrida = Corrida.new(pista, modo(), mundo.obstaculos)
 	corrida.aviso.connect(func(t: String) -> void: ui.centro(t, 1.0))
 	corrida.batida.connect(_batida)
+	corrida.tombo.connect(func(motivo: String) -> void:
+		ui.centro("Tombo!\n%s" % motivo, 1.8)
+		if bool(Save.ajuste("vibrar")):
+			Input.vibrate_handheld(320))
+	corrida.levantou.connect(func() -> void: ui.centro("De pé. Vai!", 0.9))
 	corrida.terminou.connect(_terminou)
 	rival.visible = corrida.tem_rival()
 	_inclinacao_calibrada = false
@@ -198,8 +203,8 @@ func _terminou(venceu: bool, motivo: String) -> void:
 	var medalha: String = ""
 	if venceu and modo() == "Carreira":
 		Save.liberar_ate(serra_idx)
-		medalha = Corrida.medalha(pista.comprimento, corrida.tempo)
-	ui.tela_fim(motivo, Corrida.formatar_tempo(corrida.tempo), medalha, recorde_novo, venceu)
+		medalha = Corrida.medalha(Corrida.tempo_referencia(pista), corrida.tempo)
+	ui.tela_fim(motivo, Corrida.formatar_tempo(corrida.tempo), medalha, recorde_novo, venceu, corrida.quedas)
 
 func _batida(forca: float) -> void:
 	Som.bater(forca)
@@ -280,12 +285,17 @@ func _process(dt: float) -> void:
 		Estado.DESCENDO:
 			corrida.passo(dt, _entrada(dt))
 			Som.velocidade = corrida.velocidade / Corrida.VEL_MAX
-			Som.slide = corrida.slide_amt
+			Som.slide = maxf(corrida.slide_amt, clampf(corrida.escapando * 1.5, 0.0, 1.0)) if not corrida.caido else 0.0
 			if corrida.acabou:
 				return
 			_posicionar(dt)
 			var incl: float = pista.inclinacao_em(corrida.s)
 			var relevo: String = "↘ declive" if incl < -0.02 else ("↗ aclive" if incl > 0.02 else "→ plano")
+			# a próxima curva fechada aparece no painel com a velocidade para fazê-la
+			var cv: Dictionary = pista.proxima_curva(corrida.s)
+			if not cv.is_empty() and cv["raio"] < 45.0 and cv["inicio"] - corrida.s < 160.0:
+				var falta: float = maxf(cv["inicio"] - corrida.s, 0.0)
+				relevo = "%s %s %d km/h%s" % ["Grampo" if cv["grampo"] else "Curva", "→" if cv["lado"] > 0.0 else "←", cv["kmh"], (" em %d m" % int(falta)) if falta > 0.0 else ""]
 			ui.atualizar_hud(int(corrida.velocidade * 3.6), corrida.texto_extra(), int(corrida.s), relevo, corrida.s / pista.comprimento)
 
 func _posicionar(dt: float) -> void:
@@ -295,7 +305,9 @@ func _posicionar(dt: float) -> void:
 	var pos: Vector3 = pista.pos_em(s, lateral, 0.02)
 	var tg: Vector3 = pista.tangente_em(s)
 	rider.global_transform = Transform3D(pista.base_em(s), pos)
-	if corrida:
+	if corrida and corrida.caido:
+		rider.tombar(maxf(dt, 0.001), corrida.tempo_caido, corrida.lado_queda)
+	elif corrida:
 		rider.posar(maxf(dt, 0.001), vel, corrida.direcao, corrida.tuck_amt, corrida.slide_amt, corrida.remando, corrida.direcao)
 		if rival.visible:
 			rival.global_transform = Transform3D(pista.base_em(corrida.rival_s), pista.pos_em(corrida.rival_s, corrida.rival_lateral, 0.02))
